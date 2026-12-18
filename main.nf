@@ -23,5 +23,11 @@ process ALLCATCHR {
     Rscript /opt/scripts/ALLcatchR_predict.R \\
         ${quant_dir} \\
         ${prefix}
+    
+    
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        ALLcatchR: \$(Rscript -e 'cat(as.character(packageVersion("ALLcatchR")))')
+    END_VERSIONS
     """
 }
