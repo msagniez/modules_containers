@@ -11,11 +11,18 @@ of build_classification_summary.py:
   *_lineage-prediction.tsv         ALLcatchR lineage
   *_ball-prediction.tsv            ALLcatchR B-ALL
   *_tall-prediction.tsv            ALLcatchR T-ALL
+  *_bcrabl1-prediction.tsv         ALLcatchR BCR-ABL1 (used with --all-models only)
   MD-ALL_predictions.csv           MD-ALL, one file per mode (svm / phenograph)
   MnM_lineage-predictions.csv      MnM lineage
   MnM_subtype-predictions.csv      MnM subtype
   SIGNATURE_B_predictions.csv, SIGNATURE_T_predictions.csv, Maylis_results.csv,
   AMLmapR_predictions.csv, AttentionAML_predictions.csv
+
+ALLcatchR subtype, by default (one row, ALLcatchR_subtype):
+  B-ALL results for B-ALL samples, T-ALL results for T-ALL samples, and the one with
+  the highest score for samples of Unclassified lineage.
+With --all-models, every model is reported whatever the lineage: ALLcatchR_ball,
+ALLcatchR_tall, and ALLcatchR_bcrabl1 for samples predicted Ph-pos.
 
 Classifiers that were not run are simply absent from the summary. A file that is
 present but cannot be parsed is an error, so that no result is dropped silently.
@@ -37,11 +44,14 @@ import pandas as pd
 
 import build_classification_summary as bcs
 
+BCRABL1_FILE = "gene_counts_bcrabl1-prediction.tsv"
+
 # (file name pattern, classifier, file name expected by the existing parsers)
 KNOWN_FILES = [
     ("*_lineage-prediction.tsv",      "ALLcatchR",    "gene_counts_lineage-prediction.tsv"),
     ("*_ball-prediction.tsv",         "ALLcatchR",    "gene_counts_ball-prediction.tsv"),
     ("*_tall-prediction.tsv",         "ALLcatchR",    "gene_counts_tall-prediction.tsv"),
+    ("*_bcrabl1-prediction.tsv",      "ALLcatchR",    BCRABL1_FILE),
     ("MnM_lineage-predictions.csv",   "MnM",          "MnM_lineage-predictions.csv"),
     ("MnM_subtype-predictions.csv",   "MnM",          "MnM_subtype-predictions.csv"),
     ("SIGNATURE_B_predictions.csv",   "SIGNATURE",    "SIGNATURE_B_predictions.csv"),
@@ -75,6 +85,66 @@ def parse_md_all(path: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def allcatchr_by_model(results_dir: str) -> dict:
+    """Return {"B-ALL": rows, "T-ALL": rows}: the ALLcatchR B-ALL and T-ALL results, whatever the lineage."""
+    path = os.path.join(results_dir, "gene_counts_lineage-prediction.tsv")
+    lineage = pd.read_csv(path, sep="\t")
+    parts = {}
+    # The existing parser picks the file from the lineage: ask it for each in turn
+    for label in ("B-ALL", "T-ALL"):
+        lineage.assign(prediction=label).to_csv(path, sep="\t", index=False)
+        parts[label] = bcs.parse_allcatchr_subtype(results_dir)
+        if parts[label].empty:
+            raise ValueError(f"no ALLcatchR {label} result found")
+    lineage.to_csv(path, sep="\t", index=False)
+    return parts
+
+
+def parse_allcatchr_subtype(results_dir: str) -> pd.DataFrame:
+    """
+    Same as the existing parser, except for samples of Unclassified lineage: both the
+    B-ALL and the T-ALL results are read, and the highest scoring one is kept (B-ALL if equal).
+    """
+    lineage = pd.read_csv(os.path.join(results_dir, "gene_counts_lineage-prediction.tsv"), sep="\t")
+    if lineage["prediction"].isin(["B-ALL", "T-ALL"]).all():
+        return bcs.parse_allcatchr_subtype(results_dir)
+
+    parts = allcatchr_by_model(results_dir)
+    for label, part in parts.items():
+        for _, r in part.iterrows():
+            print(f"  [INFO] Unclassified lineage, ALLcatchR {label}: {r['subtype']} ({r['score']})")
+    both = pd.concat(parts.values(), ignore_index=True)
+    if both["Sample"].nunique() != 1 or both["score"].isna().all():
+        raise ValueError("cannot choose between ALLcatchR B-ALL and T-ALL results")
+    return both.loc[[both["score"].idxmax()]]
+
+
+def parse_allcatchr_all_models(results_dir: str) -> pd.DataFrame:
+    """One classifier per ALLcatchR model: ALLcatchR_ball and ALLcatchR_tall."""
+    parts = allcatchr_by_model(results_dir)
+    return pd.concat([parts["B-ALL"].assign(classifier="ALLcatchR_ball"),
+                      parts["T-ALL"].assign(classifier="ALLcatchR_tall")], ignore_index=True)
+
+
+def parse_allcatchr_bcrabl1(path: str) -> pd.DataFrame:
+    """
+    BCR-ABL1 clusters (main, sub, hyperdiploidy) of ALLCatchR_bcrabl1. Empty unless the
+    sample is predicted Ph-pos: the package then writes a text instead of a score. Several
+    calls can pass the package cutoff, as "a;b" with scores "0.6;0.7": one row each.
+    """
+    df = pd.read_csv(path, sep="\t", dtype=str)
+    rows = []
+    for _, r in df.iterrows():
+        for level in ("maincluster", "subcluster", "hyperdiploidy"):
+            pred, score = str(r[f"BCR_ABL1_{level}_pred"]), str(r[f"BCR_ABL1_{level}_score"])
+            if pred in ("not Ph-pos predicted", "score to low"):
+                continue
+            for p, s in zip(pred.split(";"), score.split(";"), strict=True):
+                rows.append({"Sample": str(r["sample"]).strip(), "classifier": "ALLcatchR_bcrabl1",
+                             "subtype": p.strip(), "score": float(s)})
+    return pd.DataFrame(rows, columns=["Sample", "classifier", "subtype", "score"])
+
+
 def find_files(results_dir: str):
     """Return ({(classifier, expected name): path}, [MD-ALL paths])."""
     found, md_all = {}, []
@@ -97,7 +167,7 @@ def find_files(results_dir: str):
     return found, md_all
 
 
-def build_summary(results_dir: str, sample: str) -> pd.DataFrame:
+def build_summary(results_dir: str, sample: str, all_models: bool = False) -> pd.DataFrame:
     found, md_all = find_files(results_dir)
     classifiers = {classifier for classifier, _ in found}
     parts = []
@@ -120,6 +190,15 @@ def build_summary(results_dir: str, sample: str) -> pd.DataFrame:
             if classifier == "MD-ALL":
                 for path in md_all:
                     add("parse_md_all", parse_md_all(path))
+            elif parser_fn is bcs.parse_allcatchr_subtype and classifier in classifiers:
+                subtype_fn = parse_allcatchr_all_models if all_models else parse_allcatchr_subtype
+                add(subtype_fn.__name__, subtype_fn(os.path.join(tmp, classifier)))
+                if all_models and (classifier, BCRABL1_FILE) in found:
+                    part = parse_allcatchr_bcrabl1(found[(classifier, BCRABL1_FILE)])
+                    if part.empty:
+                        print("  [INFO] ALLcatchR BCR-ABL1: no cluster called (sample not predicted Ph-pos, or low scores)")
+                    else:
+                        add("parse_allcatchr_bcrabl1", part)
             elif classifier in classifiers:
                 add(parser_fn.__name__, parser_fn(os.path.join(tmp, classifier)))
 
@@ -127,7 +206,9 @@ def build_summary(results_dir: str, sample: str) -> pd.DataFrame:
         raise ValueError(f"no classifier result found in {results_dir}")
 
     summary = pd.concat(parts, ignore_index=True)
-    repeated = summary.loc[summary["classifier"].duplicated(), "classifier"].unique()
+    # ALLcatchR_bcrabl1 can hold several calls, any other classifier only one
+    single = summary[summary["classifier"] != "ALLcatchR_bcrabl1"]
+    repeated = single.loc[single["classifier"].duplicated(), "classifier"].unique()
     if len(repeated):
         raise ValueError(f"several results for: {', '.join(repeated)}")
     summary["Sample"] = sample
@@ -145,10 +226,12 @@ def main():
                         help="Sample name written in the summary")
     parser.add_argument("--output", "-o", default="Classification-summary.csv",
                         help="Output CSV path")
+    parser.add_argument("--all-models", action="store_true",
+                        help="Report every ALLcatchR model whatever the predicted lineage")
     args = parser.parse_args()
 
     try:
-        summary = build_summary(args.results_dir, args.sample)
+        summary = build_summary(args.results_dir, args.sample, args.all_models)
     except Exception as exc:
         sys.exit(f"ERROR: {type(exc).__name__}: {exc}")
     summary.to_csv(args.output, index=False)

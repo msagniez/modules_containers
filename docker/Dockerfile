@@ -32,6 +32,8 @@ COPY scripts/summarize_workflow_results.py  /opt/scripts/summarize_workflow_resu
 RUN chmod +x /opt/scripts/summarize_workflow_results.py
 COPY scripts/plot_classification_summary.R  /opt/scripts/plot_classification_summary.R
 RUN chmod +x /opt/scripts/plot_classification_summary.R
+COPY scripts/plot_workflow_summary.R  /opt/scripts/plot_workflow_summary.R
+RUN chmod +x /opt/scripts/plot_workflow_summary.R
 COPY scripts/run_classif_summary.sh  /opt/scripts/run_classif_summary.sh
 RUN chmod +x /opt/scripts/run_classif_summary.sh
 
