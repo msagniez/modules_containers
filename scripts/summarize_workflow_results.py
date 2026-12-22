@@ -30,7 +30,8 @@ present but cannot be parsed is an error, so that no result is dropped silently.
 The classifiers label the same sample differently (matrix column name, file
 name, R-mangled name), so every row is given the name passed with --sample.
 
-Output columns: Sample, classifier, subtype, score
+Output columns: Sample, classifier, subtype, score, cutoff_status
+cutoff_status is PASS if the score is higher than the cut-off of the model, FAIL otherwise.
 """
 
 import argparse
@@ -61,6 +62,24 @@ KNOWN_FILES = [
     ("AttentionAML_predictions.csv",  "AttentionAML", "AttentionAML_predictions.csv"),
 ]
 MD_ALL_FILE = "MD-ALL_predictions.csv"
+
+# Cut-off of each model. Keep identical to the thresholds drawn by
+# plot_classification_summary.R and plot_workflow_summary.R (dashed lines).
+CUTOFFS = {
+    "ALLcatchR_lineage": 0.7,
+    "ALLcatchR_subtype": 0.5,
+    "ALLcatchR_ball":    0.5,
+    "ALLcatchR_tall":    0.5,
+    "ALLcatchR_bcrabl1": 0.55,
+    "SIGNATURE":         0.8,
+    "MD-ALL_phenograph": 0.5,
+    "MD-ALL_svm":        0.5,
+    "Maylis":            0.5,
+    "AMLmapR":           0,
+    "AttentionAML":      0.8,
+    "MnM_lineage":       0.82,
+    "MnM_subtype":       0.72,
+}
 
 # MD-ALL column prefix -> classifier name used by plot_classification_summary.R
 MD_ALL_MODES = [("PhenoGraph", "MD-ALL_phenograph"), ("svm", "MD-ALL_svm")]
@@ -213,6 +232,12 @@ def build_summary(results_dir: str, sample: str, all_models: bool = False) -> pd
         raise ValueError(f"several results for: {', '.join(repeated)}")
     summary["Sample"] = sample
     summary["score"] = summary["score"].round(9)
+
+    cutoffs = summary["classifier"].map(CUTOFFS)
+    if cutoffs.isna().any():
+        raise ValueError(f"no cut-off defined for: {', '.join(summary.loc[cutoffs.isna(), 'classifier'])}")
+    # A missing score is never higher than the cut-off: FAIL
+    summary["cutoff_status"] = (summary["score"] > cutoffs).map({True: "PASS", False: "FAIL"})
     return summary
 
 
