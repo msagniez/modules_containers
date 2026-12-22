@@ -1,17 +1,52 @@
 #!/usr/bin/Rscript
 
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 2) {
-  cat("Usage: Rscript MDALL_predict.R </full/path/to/input/quant_files/directory> </full/path/to/output/directory> [feature_ns]\n")
-  cat("\n  feature_ns  Optional. Comma-separated integers for PhenoGraph feature counts (variable_n_list).")
+usage <- function() {
+  cat("Usage: Rscript MDALL_predict.R <input> </full/path/to/output/directory> <mode> [feature_ns]\n")
+  cat("\n  input       Required. A quantification file (.tsv), a comma-separated list of such files,")
+  cat("\n              or a directory (every .tsv file in it is processed)")
+  cat("\n  mode        Required. Prediction method: svm or phenograph")
+  cat("\n  feature_ns  Optional, phenograph mode only. Comma-separated integers for PhenoGraph feature counts (variable_n_list).")
   cat("\n              Default: 100,1000,1058")
   cat("\n              Example: 100,200,500,1058\n")
+}
+
+args <- commandArgs(trailingOnly = TRUE)
+if (length(args) < 3) {
+  usage()
   quit(status = 1)
 }
 
 quant <- args[1]
 outdir <- args[2]
+mode <- tolower(args[3])
 curdir <- getwd()
+
+if (!mode %in% c("svm", "phenograph")) {
+  cat("ERROR: mode must be either 'svm' or 'phenograph' (got '", args[3], "')\n\n", sep = "")
+  usage()
+  quit(status = 1)
+}
+
+#Build the list of samples to process: a directory, a single file, or a comma-separated list of files
+input_paths <- trimws(strsplit(quant, ",")[[1]])
+input_paths <- input_paths[input_paths != ""]
+file_list <- c()
+for (p in input_paths) {
+  if (dir.exists(p)) {
+    file_list <- c(file_list, list.files(path = p, pattern = "\\.tsv$", full.names = TRUE))
+  } else if (file.exists(p)) {
+    file_list <- c(file_list, p)
+  } else {
+    cat("ERROR: input not found:", p, "\n")
+    quit(status = 1)
+  }
+}
+file_list <- unique(file_list)
+if (length(file_list) == 0) {
+  cat("ERROR: no .tsv quantification files found in:", quant, "\n")
+  quit(status = 1)
+}
+cat("Found", length(file_list), "quantification file(s) to process\n")
 
 #install Libraries
 suppressPackageStartupMessages({
@@ -26,35 +61,31 @@ suppressPackageStartupMessages({
   library(tools)
 })
 
-# Parse optional third argument, fall back to get_PhenoGraphPreds original defaults
-if (length(args) >= 3) {
-  feature_ns <- as.integer(strsplit(args[3], ",")[[1]])
-  if (any(is.na(feature_ns))) {
-    cat("ERROR: feature_ns must be a comma-separated list of integers (e.g. 100,500,1058)\n")
+# Parse optional feature_ns (phenograph mode only), fall back to get_PhenoGraphPreds original defaults
+if (mode == "svm") {
+  if (length(args) >= 4) {
+    cat("ERROR: feature_ns is only used in phenograph mode; do not pass it with mode 'svm'\n")
     quit(status = 1)
   }
+  cat("Running SVM prediction\n\n")
 } else {
-  feature_ns <- c(100, 1000, 1058)
+  if (length(args) >= 4) {
+    feature_ns <- suppressWarnings(as.integer(strsplit(args[4], ",")[[1]]))
+    if (length(feature_ns) == 0 || any(is.na(feature_ns))) {
+      cat("ERROR: feature_ns must be a comma-separated list of integers (e.g. 100,500,1058)\n")
+      quit(status = 1)
+    }
+  } else {
+    feature_ns <- c(100, 1000, 1058)
+  }
+  cat("Running PhenoGraph with feature counts:", paste(feature_ns, collapse = ", "), "\n\n")
 }
 
-cat("Running PhenoGraph with feature counts:", paste(feature_ns, collapse = ", "), "\n\n")
-
-#Initialize the list of samples to process
-file_list <- list.files(path = quant, 
-                        pattern = "\\.tsv$", 
-                        full.names = TRUE) # full.names=TRUE returns the full path
-
-# Initialize results matrix
-df_results <- data.frame(
-  id = character(),
-  PhenoGraph_pred = character(),
-  PhenoGraph_predScore = numeric(),
-  PhenoGraph_predLabel = character(),
-  svm_pred = character(),
-  svm_predScore = numeric(),
-  svm_predLabel = character(),
-  stringsAsFactors = FALSE
-)
+# Initialize results matrix (columns depend on the selected mode)
+col_prefix <- if (mode == "phenograph") "PhenoGraph" else "svm"
+df_results <- data.frame(id = character(), pred = character(), predScore = numeric(), predLabel = character(),
+                         stringsAsFactors = FALSE)
+names(df_results)[2:4] <- paste0(col_prefix, c("_pred", "_predScore", "_predLabel"))
 
 # Keep track of failed samples
 failed_samples <- c()
@@ -95,38 +126,28 @@ for (file_path in file_list) {
     print(draw_DimPlot(obj_, group.by = "diag_raw", reduction = "umap", highlightLevel = "TestSample"))
     dev.off()
     
-    #Run PhenoGraph clustering and SVM prediction
-    df_out_phenograph=get_PhenoGraphPreds(obj_in = obj_, feature_panel = "keyFeatures", SampleLevel = "TestSample",
-                                          neighbor_k = 10,
-                                          variable_n_list = feature_ns
-    )
-    
-    df_out_svm=get_SVMPreds(models_svm, df_in = df_vst_i)
-    
-    df_pred=bind_rows(df_out_phenograph, df_out_svm) %>% mutate(N=sprintf("%04d",featureN))
-    
+    #Run the selected prediction method
+    if (mode == "phenograph") {
+      df_out <- get_PhenoGraphPreds(obj_in = obj_, feature_panel = "keyFeatures", SampleLevel = "TestSample",
+                                    neighbor_k = 10,
+                                    variable_n_list = feature_ns
+      )
+    } else {
+      df_out <- get_SVMPreds(models_svm, df_in = df_vst_i)
+    }
+
+    df_pred=df_out %>% mutate(N=sprintf("%04d",featureN))
+
     heatmap_name <- paste(outdir,"/",samp_name,"_prediction-heatmap.pdf",sep="",collapse=NULL)
     pdf(file = heatmap_name, width = 8, height = 6)
     print(gg_tilePlot(df_in = df_pred, x = "N", y = "method", var_col = "pred", x_tick_label_var = "featureN", title = "Prediction Heatmap"))
     dev.off()
-    
-    #Get GEP prediction results
-    df_gep_pred=get_GEP_pred(
-      count_matrix = df_count,
-      featureN_PG = c(100,200,300,400,500,600,700,800,900,1000,1058)
-    )
-    
-    # Save Sample results
-    new_row <- data.frame(
-      id = samp_name,
-      PhenoGraph_pred = df_gep_pred$phenoGraph_pred,
-      PhenoGraph_predScore = df_gep_pred$phenoGraph_predScore,
-      PhenoGraph_predLabel = df_gep_pred$phenoGraph_predLabel,
-      svm_pred = df_gep_pred$svm_pred,
-      svm_predScore = df_gep_pred$svm_predScore,
-      svm_predLabel = df_gep_pred$svm_predLabel,
-      stringsAsFactors = FALSE
-    )
+
+    # Save Sample results (same summary functions MD-ALL's get_GEP_pred uses)
+    new_row <- data.frame(id = samp_name, stringsAsFactors = FALSE)
+    new_row[[paste0(col_prefix, "_pred")]] <- get_pred_result(df_out)
+    new_row[[paste0(col_prefix, "_predScore")]] <- get_pred_score(df_out)
+    new_row[[paste0(col_prefix, "_predLabel")]] <- get_pred_label(df_out)
     
     # Add the new row to df_listing
     df_results <- rbind(df_results, new_row)
@@ -148,9 +169,9 @@ for (file_path in file_list) {
   
 }
 
-#Save results (without row names, with column names)
-out_name <- paste(outdir,"/","MD-ALL_predictions.tsv",sep="",collapse=NULL)
-write.table(df_results, out_name, row.names = FALSE, col.names = TRUE, sep = "\t", quote = FALSE)
+#Save results as CSV (without row names, with column names; text fields are quoted so commas in labels are safe)
+out_name <- paste(outdir,"/","MD-ALL_predictions.csv",sep="",collapse=NULL)
+write.csv(df_results, out_name, row.names = FALSE)
 
 # Report on failed samples
 if (length(failed_samples) > 0) {

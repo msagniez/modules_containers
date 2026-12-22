@@ -6,23 +6,34 @@ process MDALL_PREDICT {
     container "ghcr.io/${params.container_owner}/modules_containers/mdall:latest"
 
     input:
-    tuple val(meta), path(quant_dir)
-    val feature_ns
+    tuple val(meta), path(quant)   // one quantification file, several files, or a directory of .tsv files
+    val mode                       // 'svm' or 'phenograph'
+    val feature_ns                 // phenograph mode only, e.g. '100,1000,1058'; ignored for svm
 
     output:
-    tuple val(meta), path("${meta.id}_umap.pdf"),                emit: umap
-    tuple val(meta), path("${meta.id}_expression-boxplot.pdf"),  emit: boxplot
-    tuple val(meta), path("${meta.id}_prediction-heatmap.pdf"),  emit: heatmap
-    path "MD-ALL_predictions.csv",                               emit: predictions
-    path "failed_samples.txt", optional: true,                   emit: failed
+    tuple val(meta), path("${prefix}/*_umap.pdf"),                emit: umap
+    tuple val(meta), path("${prefix}/*_expression-boxplot.pdf"),  emit: boxplot
+    tuple val(meta), path("${prefix}/*_prediction-heatmap.pdf"),  emit: heatmap
+    tuple val(meta), path("${prefix}/MD-ALL_predictions.csv"),    emit: predictions
+    tuple val(meta), path("${prefix}/failed_samples.txt"),        emit: failed, optional: true
+    path "versions.yml",                                          emit: versions
 
     script:
-    def prefix = meta.id
-    def feature_arg = feature_ns ? "${feature_ns}" : ""
+    prefix = task.ext.prefix ?: "${meta.id}"
+    def input_arg   = quant instanceof List ? quant.join(',') : "${quant}"
+    def feature_arg = (mode == 'phenograph' && feature_ns) ? "${feature_ns}" : ""
     """
+    mkdir -p ${prefix}
+
     Rscript /opt/scripts/MDALL_predict.R \\
-        ${quant_dir} \\
+        ${input_arg} \\
         ${prefix} \\
+        ${mode} \\
         ${feature_arg}
+
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        MD-ALL: \$(Rscript -e 'cat(as.character(packageVersion("MDALL")))')
+    END_VERSIONS
     """
 }
