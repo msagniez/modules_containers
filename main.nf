@@ -3,10 +3,10 @@ process MDALL_PREDICT {
     tag "${meta.id}"
     label 'process_medium'
 
-    container "ghcr.io/${params.container_owner}/modules_containers/mdall:latest"
+    container "ghcr.io/msagniez/modules-containers/mdall:latest"
 
     input:
-    tuple val(meta), path(quant)   // one quantification file, several files, or a directory of .tsv files
+    tuple val(meta), path(quant)   // one quantification file, several files, or a directory (.quant or .tsv)
     val mode                       // 'svm' or 'phenograph'
     val feature_ns                 // phenograph mode only, e.g. '100,1000,1058'; ignored for svm
 
@@ -20,13 +20,18 @@ process MDALL_PREDICT {
 
     script:
     prefix = task.ext.prefix ?: "${meta.id}"
-    def input_arg   = quant instanceof List ? quant.join(',') : "${quant}"
     def feature_arg = (mode == 'phenograph' && feature_ns) ? "${feature_ns}" : ""
     """
-    mkdir -p ${prefix}
+    mkdir -p ${prefix} counts
+
+    # MD-ALL reads the counts without a header and fails if there is one: drop it if present
+    find -L ${quant} -type f \\( -name '*.tsv' -o -name '*.quant' \\) | while read -r f; do
+        name=\$(basename "\$f")
+        awk -F'\\t' 'NR==1 && (\$1 ~ /^gene(_id|_name)?\$/ || \$2 !~ /^[0-9.eE+-]+\$/) {next} 1' "\$f" > "counts/\${name%.*}.tsv"
+    done
 
     Rscript /opt/scripts/MDALL_predict.R \\
-        ${input_arg} \\
+        counts \\
         ${prefix} \\
         ${mode} \\
         ${feature_arg}
