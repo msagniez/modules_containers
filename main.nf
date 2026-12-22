@@ -14,6 +14,7 @@ process CLASSIF_SUMMARY {
     output:
     tuple val(meta), path("${prefix}_Classification-summary.csv"), emit: csv
     tuple val(meta), path("${prefix}_Classification-summary.pdf"), emit: pdf
+    tuple val(meta), path("${prefix}_Classification-summary.png"), emit: png
     path "versions.yml",                                           emit: versions
 
     script:
