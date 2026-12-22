@@ -28,6 +28,8 @@ WORKDIR /opt/
 # Copy the prediction script into the container
 COPY scripts/build_classification_summary.py  /opt/scripts/build_classification_summary.py
 RUN chmod +x /opt/scripts/build_classification_summary.py
+COPY scripts/summarize_workflow_results.py  /opt/scripts/summarize_workflow_results.py
+RUN chmod +x /opt/scripts/summarize_workflow_results.py
 COPY scripts/plot_classification_summary.R  /opt/scripts/plot_classification_summary.R
 RUN chmod +x /opt/scripts/plot_classification_summary.R
 COPY scripts/run_classif_summary.sh  /opt/scripts/run_classif_summary.sh
