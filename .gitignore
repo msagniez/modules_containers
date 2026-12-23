@@ -1,0 +1,19 @@
+# Only the files of the module can be committed: SIGNATURE models, reference counts and
+# clinical metadata cannot be shared
+*
+!.gitignore
+!.dockerignore
+!.devcontainer/
+!.devcontainer/devcontainer.json
+!.github/
+!.github/workflows/
+!.github/workflows/build-push.yml
+!LICENSE
+!README.md
+!main.nf
+!rproject.toml
+!rv.lock
+!docker/
+!docker/Dockerfile
+!scripts/
+!scripts/SIGNATURE_runner.R

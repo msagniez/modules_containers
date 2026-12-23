@@ -1,0 +1,5 @@
+# Only these files can enter the image: models and reference data must never do
+*
+!rproject.toml
+!rv.lock
+!scripts/SIGNATURE_runner.R
