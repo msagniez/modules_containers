@@ -11,7 +11,7 @@ of build_classification_summary.py:
   *_lineage-prediction.tsv         ALLcatchR lineage
   *_ball-prediction.tsv            ALLcatchR B-ALL
   *_tall-prediction.tsv            ALLcatchR T-ALL
-  *_bcrabl1-prediction.tsv         ALLcatchR BCR-ABL1 (used with --all-models only)
+  *_bcrabl1-prediction.tsv         ALLcatchR BCR-ABL1
   MD-ALL_predictions.csv           MD-ALL, one file per mode (svm / phenograph)
   MnM_lineage-predictions.csv      MnM lineage
   MnM_subtype-predictions.csv      MnM subtype
@@ -22,7 +22,12 @@ ALLcatchR subtype, by default (one row, ALLcatchR_subtype):
   B-ALL results for B-ALL samples, T-ALL results for T-ALL samples, and the one with
   the highest score for samples of Unclassified lineage.
 With --all-models, every model is reported whatever the lineage: ALLcatchR_ball,
-ALLcatchR_tall, and ALLcatchR_bcrabl1 for samples predicted Ph-pos.
+ALLcatchR_tall.
+
+ALLcatchR BCR-ABL1 (ALLcatchR_bcrabl1), in both cases: only for samples that the B-ALL
+model predicts Ph-pos with enough confidence. One row for each group of clusters (main, sub,
+hyperdiploidy): the highest score, or no row if none passes the cut-off. By default, it is
+left out when the subtype reported is that of the T-ALL model.
 
 Classifiers that were not run are simply absent from the summary. A file that is
 present but cannot be parsed is an error, so that no result is dropped silently.
@@ -31,7 +36,7 @@ The classifiers label the same sample differently (matrix column name, file
 name, R-mangled name), so every row is given the name passed with --sample.
 
 Output columns: Sample, classifier, subtype, score, cutoff_status
-cutoff_status is PASS if the score is higher than the cut-off of the model, FAIL otherwise.
+cutoff_status is PASS if the score is higher than or equal to the cut-off of the model, FAIL otherwise.
 """
 
 import argparse
@@ -145,11 +150,24 @@ def parse_allcatchr_all_models(results_dir: str) -> pd.DataFrame:
                       parts["T-ALL"].assign(classifier="ALLcatchR_tall")], ignore_index=True)
 
 
+def ball_model_reported(results_dir: str) -> bool:
+    """True if parse_allcatchr_subtype reports the B-ALL result of the sample, False if the T-ALL one."""
+    lineage = pd.read_csv(os.path.join(results_dir, "gene_counts_lineage-prediction.tsv"), sep="\t")
+    if lineage["prediction"].isin(["B-ALL", "T-ALL"]).all():
+        return bool((lineage["prediction"] == "B-ALL").all())
+    parts = allcatchr_by_model(results_dir)
+    ball, tall = parts["B-ALL"]["score"].max(), parts["T-ALL"]["score"].max()
+    return pd.isna(tall) or ball >= tall
+
+
 def parse_allcatchr_bcrabl1(path: str) -> pd.DataFrame:
     """
-    BCR-ABL1 clusters (main, sub, hyperdiploidy) of ALLCatchR_bcrabl1. Empty unless the
-    sample is predicted Ph-pos: the package then writes a text instead of a score. Several
-    calls can pass the package cutoff, as "a;b" with scores "0.6;0.7": one row each.
+    BCR-ABL1 clusters of ALLCatchR_bcrabl1: the highest scoring one of each group (main, sub,
+    hyperdiploidy), and no row for a group in which none passes the cutoff of the package.
+    Empty unless the sample is predicted Ph-pos: the package then writes a text instead of a
+    score. Several calls of a group can pass, as "a;b" with scores "0.6;0.7".
+    These scores are rounded to 2 digits: equal ones are ranked by the unrounded score, in
+    the bcrabl1_<cluster> columns.
     """
     df = pd.read_csv(path, sep="\t", dtype=str)
     rows = []
@@ -158,9 +176,11 @@ def parse_allcatchr_bcrabl1(path: str) -> pd.DataFrame:
             pred, score = str(r[f"BCR_ABL1_{level}_pred"]), str(r[f"BCR_ABL1_{level}_score"])
             if pred in ("not Ph-pos predicted", "score to low"):
                 continue
-            for p, s in zip(pred.split(";"), score.split(";"), strict=True):
-                rows.append({"Sample": str(r["sample"]).strip(), "classifier": "ALLcatchR_bcrabl1",
-                             "subtype": p.strip(), "score": float(s)})
+            calls = [(float(s), float(r.get(f"bcrabl1_{p.strip()}", s)), p.strip())
+                     for p, s in zip(pred.split(";"), score.split(";"), strict=True)]
+            best_score, _, best = max(calls, key=lambda call: call[:2])
+            rows.append({"Sample": str(r["sample"]).strip(), "classifier": "ALLcatchR_bcrabl1",
+                         "subtype": best, "score": best_score})
     return pd.DataFrame(rows, columns=["Sample", "classifier", "subtype", "score"])
 
 
@@ -212,9 +232,11 @@ def build_summary(results_dir: str, sample: str, all_models: bool = False) -> pd
             elif parser_fn is bcs.parse_allcatchr_subtype and classifier in classifiers:
                 subtype_fn = parse_allcatchr_all_models if all_models else parse_allcatchr_subtype
                 add(subtype_fn.__name__, subtype_fn(os.path.join(tmp, classifier)))
-                if all_models and (classifier, BCRABL1_FILE) in found:
+                if (classifier, BCRABL1_FILE) in found:
                     part = parse_allcatchr_bcrabl1(found[(classifier, BCRABL1_FILE)])
-                    if part.empty:
+                    if not all_models and not ball_model_reported(os.path.join(tmp, classifier)):
+                        print("  [INFO] ALLcatchR BCR-ABL1: not reported, the T-ALL model is the one reported")
+                    elif part.empty:
                         print("  [INFO] ALLcatchR BCR-ABL1: no cluster called (sample not predicted Ph-pos, or low scores)")
                     else:
                         add("parse_allcatchr_bcrabl1", part)
@@ -225,7 +247,7 @@ def build_summary(results_dir: str, sample: str, all_models: bool = False) -> pd
         raise ValueError(f"no classifier result found in {results_dir}")
 
     summary = pd.concat(parts, ignore_index=True)
-    # ALLcatchR_bcrabl1 can hold several calls, any other classifier only one
+    # ALLcatchR_bcrabl1 can hold one call per group of clusters, any other classifier only one
     single = summary[summary["classifier"] != "ALLcatchR_bcrabl1"]
     repeated = single.loc[single["classifier"].duplicated(), "classifier"].unique()
     if len(repeated):
@@ -236,8 +258,8 @@ def build_summary(results_dir: str, sample: str, all_models: bool = False) -> pd
     cutoffs = summary["classifier"].map(CUTOFFS)
     if cutoffs.isna().any():
         raise ValueError(f"no cut-off defined for: {', '.join(summary.loc[cutoffs.isna(), 'classifier'])}")
-    # A missing score is never higher than the cut-off: FAIL
-    summary["cutoff_status"] = (summary["score"] > cutoffs).map({True: "PASS", False: "FAIL"})
+    # A missing score never passes the cut-off: FAIL
+    summary["cutoff_status"] = (summary["score"] >= cutoffs).map({True: "PASS", False: "FAIL"})
     return summary
 
 
