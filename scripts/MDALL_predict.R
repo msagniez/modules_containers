@@ -114,6 +114,7 @@ for (file_path in file_list) {
     dev.off()
     
     #Inputation
+    set.seed(10)
     df_vst_i=f_imputation(obj_ref = obj_234_HTSeq, df_in = df_vst)
     
     #Add testing sample to reference daTaset for subtype prediction
