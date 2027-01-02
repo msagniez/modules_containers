@@ -1,0 +1,60 @@
+state	group	rna_per_cell
+HSC	HSC and early progenitors	5538
+MPP-MkEry	HSC and early progenitors	6142
+MPP-MyLy	HSC and early progenitors	5972
+LMPP	HSC and early progenitors	8286
+Cycling Progenitor	HSC and early progenitors	12525
+MEP	HSC and early progenitors	7215
+MLP	Lymphoid progenitors	6654
+MLP-II	Lymphoid progenitors	5862
+CLP	Lymphoid progenitors	5581
+Pre-ProB	Lymphoid progenitors	7353
+Early GMP	Granulocyte-monocyte progenitors	10604
+GMP-Mono	Granulocyte-monocyte progenitors	7529
+GMP-Neut	Granulocyte-monocyte progenitors	6866
+GMP-Cycle	Granulocyte-monocyte progenitors	10848
+Early ProMono	Promonocytes and monocytes	4599
+Late ProMono	Promonocytes and monocytes	3125
+CD14 Mono	Promonocytes and monocytes	3290
+CD16 Mono	Promonocytes and monocytes	4227
+cDC2	Dendritic cells	6952
+Pre-cDC	Dendritic cells	9905
+cDC1	Dendritic cells	9598
+ASDC	Dendritic cells	7780
+pDC	Plasmacytoid dendritic cells	4320
+Pre-pDC	Plasmacytoid dendritic cells	11398
+Pre-pDC Cycling	Plasmacytoid dendritic cells	9239
+Pro-Erythroblast	Erythroid cells	23380
+CFU-E	Erythroid cells	16193
+BFU-E	Erythroid cells	11661
+Basophilic Erythroblast	Erythroid cells	19249
+Polychromatic Erythroblast	Erythroid cells	15074
+Orthochromatic Erythroblast	Erythroid cells	9328
+Megakaryocyte Precursor	Megakaryocytes	13931
+Megakaryocyte	Megakaryocytes	4588
+EoBasoMast Precursor	Eosinophil/basophil/mast precursors	8359
+Pro-B VDJ	B precursors	3069
+Pro-B Cycling	B precursors	8516
+Large Pre-B	B precursors	9415
+Small Pre-B	B precursors	2480
+Immature B	B cells	3114
+Mature B	B cells	3396
+Plasma Cell	Plasma cells	14798
+CD4 Naive	T cells	3365
+CD4 Central Memory	T cells	3439
+CD8 Naive	T cells	3550
+CD8 Effector Memory 2	T cells	2682
+CD4 Effector Memory	T cells	3530
+CD8 Effector Memory 1	T cells	2629
+CD8 Central Memory	T cells	3432
+CD4 Regulatory	T cells	3807
+CD8 Tissue Resident Memory	T cells	3004
+T Proliferating	T cells	8037
+NK	NK cells	2506
+NK CD56high	NK cells	2681
+NK Proliferating	NK cells	4547
+Stromal	Stromal cells	5074
+Neutrophil TSP14	Neutrophils	5044
+Neutrophil TSP21	Neutrophils	3141
+Neutrophil TSP25	Neutrophils	3030
+Neutrophil TSP27	Neutrophils	3609
