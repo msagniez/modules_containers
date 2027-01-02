@@ -11,6 +11,7 @@ This repository contains container and workflow modules, with one module per bra
 <!-- MODULE_STATUS_START -->
 | Module | Build Status | Last Commit |
 |---------|-------------|-------------|
+| [immune_infiltration](https://github.com/msagniez/modules_containers/tree/immune_infiltration) | [![Build Status](https://github.com/msagniez/modules_containers/actions/workflows/build-push.yml/badge.svg?branch=immune_infiltration)](https://github.com/msagniez/modules_containers/actions/workflows/build-push.yml?query=branch%3Aimmune_infiltration) | 2027-01-01 21:27:56 |
 | [mdall](https://github.com/msagniez/modules_containers/tree/mdall) | [![Build Status](https://github.com/msagniez/modules_containers/actions/workflows/build-push.yml/badge.svg?branch=mdall)](https://github.com/msagniez/modules_containers/actions/workflows/build-push.yml?query=branch%3Amdall) | 2026-12-30 16:43:32 |
 | [MnM](https://github.com/msagniez/modules_containers/tree/MnM) | [![Build Status](https://github.com/msagniez/modules_containers/actions/workflows/build-push.yml/badge.svg?branch=MnM)](https://github.com/msagniez/modules_containers/actions/workflows/build-push.yml?query=branch%3AMnM) | 2026-12-29 13:47:05 |
 | [CTAT-LR-fusion](https://github.com/msagniez/modules_containers/tree/CTAT-LR-fusion) | [![Build Status](https://github.com/msagniez/modules_containers/actions/workflows/build-push.yml/badge.svg?branch=CTAT-LR-fusion)](https://github.com/msagniez/modules_containers/actions/workflows/build-push.yml?query=branch%3ACTAT-LR-fusion) | 2026-12-29 13:24:35 |
